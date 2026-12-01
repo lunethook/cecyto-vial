@@ -1,0 +1,511 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CECYTO VIAL</title>
+
+    <link rel="stylesheet" href="/static/css/style.css">
+
+    <link href="https://fonts.googleapis.com/css2?family=Bowlby+One+SC&family=Cormorant+Garamond:wght@400;500;600;700&family=Great+Vibes&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+<!-- bienvenida: solo se muestra al entrar al sitio -->
+<section id="bienvenida" class="bienvenida">
+    <div class="marco-bienvenida">
+
+        <div class="adorno-bienvenida">❀ ✿ ❀ ✿ ❀</div>
+
+        <div class="titulo-bienvenida">
+            <h1>BIENVENIDO</h1>
+            <h2>A CECYTO VIAL</h2>
+        </div>
+
+        <div class="leopardo-bienvenida">
+            <img src="/media/mascota_completa.png"
+                 alt="Leopardito completo de CECYTO VIAL"
+                 onerror="this.style.display='none'">
+        </div>
+
+        <button id="botonEntrar" class="boton-entrar" type="button">
+            ENTRAR AL SITIO
+        </button>
+
+        <div class="adorno-bienvenida">✿ ❀ ✿ ❀ ✿</div>
+    </div>
+</section>
+
+<!-- música -->
+<audio id="musicaFondo" loop preload="auto">
+    <source src="/media/PM.mpeg" type="audio/mpeg">
+</audio>
+
+<button id="botonMusica" class="boton-musica" type="button">
+    ♫ Activar música
+</button>
+
+<!-- leoparditos como stickers -->
+<div id="stickersMascota" aria-label="Stickers interactivos del leopardito"></div>
+
+<!-- encabezado -->
+<header class="encabezado">
+    <div class="marca">
+        <span class="marca-icono">✿</span>
+        <div>
+            <h1>CECYTO VIAL</h1>
+            <p>Educación y seguridad vial</p>
+        </div>
+    </div>
+
+    <nav class="navegacion">
+        <button data-seccion="inicio">Inicio</button>
+        <button data-seccion="accidentes">Accidentes</button>
+        <button data-seccion="prevencion">Prevención vial</button>
+        <button data-seccion="estadisticas">Estadísticas</button>
+        <button data-seccion="cuestionario">Cuestionario</button>
+        <button data-seccion="avisos">Avisos</button>
+        <button data-seccion="reportar">Reportar</button>
+        <button id="botonAdmin" data-seccion="administracion" hidden>
+            Administración
+        </button>
+    </nav>
+
+    <div class="cuenta" id="cuenta">
+        <a href="/login">Iniciar sesión</a>
+        <a href="/registro">Crear cuenta</a>
+        <a href="/admin/login">Administrador</a>
+    </div>
+</header>
+
+<main class="contenido">
+
+    <!-- inicio -->
+    <section id="inicio" class="seccion activa">
+        <div class="portada">
+            <div class="portada-texto">
+                <span class="etiqueta">SEGURIDAD VIAL</span>
+                <h2>Conocer para prevenir</h2>
+                <p>
+                    La seguridad vial comienza con la información,
+                    la responsabilidad y el respeto a los demás.
+                    Aprende a identificar riesgos y a tomar decisiones
+                    responsables en calles y carreteras.
+                </p>
+                <button class="boton-principal" data-ir="prevencion">
+                    Conocer medidas preventivas
+                </button>
+            </div>
+
+            <div class="portada-imagen">
+                <img src="/media/mascota_completa.png"
+                     alt="Leopardito de CECYTO VIAL"
+                     onerror="this.style.display='none'">
+            </div>
+        </div>
+
+        <div class="tarjetas-resumen">
+            <article class="tarjeta">
+                <span class="icono-tarjeta">✿</span>
+                <h3>Infórmate</h3>
+                <p>Conoce las causas y consecuencias de los accidentes viales.</p>
+            </article>
+
+            <article class="tarjeta">
+                <span class="icono-tarjeta">❀</span>
+                <h3>Previene</h3>
+                <p>Aprende hábitos para trasladarte de manera segura.</p>
+            </article>
+
+            <article class="tarjeta">
+                <span class="icono-tarjeta">✧</span>
+                <h3>Participa</h3>
+                <p>Comparte información y reporta situaciones de riesgo.</p>
+            </article>
+        </div>
+    </section>
+
+    <!-- accidentes -->
+    <section id="accidentes" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ INFORMACIÓN VIAL ✿</span>
+            <h2>Accidentes</h2>
+            <p>
+                Conoce diferentes tipos de accidentes, sus causas,
+                consecuencias y formas de prevenirlos.
+            </p>
+        </div>
+
+        <div id="listaAccidentes" class="rejilla"></div>
+
+        <article id="detalleAccidente" class="tarjeta detalle" hidden>
+            <button id="regresarAccidentes" class="boton-secundario">
+                ← Regresar a accidentes
+            </button>
+
+            <img id="imagenDetalle" class="imagen-detalle"
+                 alt="Imagen del accidente">
+
+            <h2 id="tituloDetalle"></h2>
+            <p id="lugarDetalle"></p>
+            <p id="fechaDetalle"></p>
+
+            <h3>Descripción</h3>
+            <p id="descripcionDetalle"></p>
+
+            <h3>Causas</h3>
+            <p id="causasDetalle"></p>
+
+            <h3>Consecuencias</h3>
+            <p id="consecuenciasDetalle"></p>
+
+            <h3>Medidas de prevención</h3>
+            <p id="prevencionDetalle"></p>
+        </article>
+    </section>
+
+    <!-- prevención -->
+    <section id="prevencion" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ CUIDA TU CAMINO ✿</span>
+            <h2>Prevención vial</h2>
+            <p>
+                Conoce las medidas que debemos seguir para protegernos
+                como conductores, pasajeros y peatones.
+            </p>
+        </div>
+
+        <div id="listaPrevencion" class="rejilla">
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="senal señal transito semaforo semáforo">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">01</span>
+                <h3>Respeta las señales de tránsito</h3>
+                <p>
+                    Las señales y los semáforos ayudan a organizar
+                    la circulación y a prevenir situaciones de riesgo.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>Respetar los semáforos y las señales de alto.</li>
+                    <li>Observar los señalamientos antes de avanzar.</li>
+                    <li>Respetar los límites de velocidad indicados.</li>
+                    <li>No ignorar las señales de advertencia.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="cinturon cinturón seguridad auto">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">02</span>
+                <h3>Usa el cinturón de seguridad</h3>
+                <p>
+                    El cinturón es un elemento de protección para
+                    conductores y pasajeros durante los viajes.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>Colocarlo antes de iniciar el recorrido.</li>
+                    <li>Verificar que esté bien abrochado.</li>
+                    <li>Usarlo también en los asientos traseros.</li>
+                    <li>No viajar con el cinturón detrás del cuerpo.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="peaton peatonal cruce calle">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">03</span>
+                <h3>Protege a los peatones</h3>
+                <p>
+                    Las personas que caminan también deben tomar medidas
+                    para cruzar y desplazarse con seguridad.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>Utilizar los pasos peatonales.</li>
+                    <li>Mirar a ambos lados antes de cruzar.</li>
+                    <li>Respetar los semáforos peatonales.</li>
+                    <li>Evitar caminar usando el celular.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="casco motocicleta moto proteccion protección">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">04</span>
+                <h3>Utiliza casco de protección</h3>
+                <p>
+                    El casco es un elemento de seguridad importante
+                    para quienes se trasladan en motocicleta.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>Usar un casco adecuado y en buenas condiciones.</li>
+                    <li>Ajustar correctamente su sistema de sujeción.</li>
+                    <li>Utilizarlo en todos los recorridos.</li>
+                    <li>Evitar transportar más personas de las permitidas.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="lluvia agua carretera pavimento neblina">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">05</span>
+                <h3>Extrema precauciones con lluvia</h3>
+                <p>
+                    El agua, la neblina y la poca visibilidad pueden
+                    dificultar los desplazamientos.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>Reducir la velocidad.</li>
+                    <li>Aumentar la distancia con otros vehículos.</li>
+                    <li>Encender las luces cuando sea necesario.</li>
+                    <li>Evitar maniobras y frenadas bruscas.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="llantas frenos luces mantenimiento vehiculo vehículo">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">06</span>
+                <h3>Revisa tu vehículo</h3>
+                <p>
+                    Antes de viajar es importante comprobar que los
+                    elementos esenciales del vehículo funcionen bien.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>Revisar el estado de las llantas.</li>
+                    <li>Comprobar frenos y luces.</li>
+                    <li>Verificar espejos y limpiaparabrisas.</li>
+                    <li>Atender los servicios de mantenimiento.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="celular telefono teléfono distraccion distracción">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">07</span>
+                <h3>Evita las distracciones</h3>
+                <p>
+                    Mantener la atención permite reconocer señales,
+                    peatones y otros vehículos.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>No escribir mensajes mientras se conduce.</li>
+                    <li>No manipular el teléfono al volante.</li>
+                    <li>Evitar actividades que quiten atención.</li>
+                    <li>Detenerse en un lugar seguro cuando sea necesario.</li>
+                </ul>
+            </article>
+
+            <article class="tarjeta tarjeta-prevencion" data-palabras="distancia velocidad carretera">
+                <div class="imagen-prevencion"></div>
+                <span class="numero-prevencion">08</span>
+                <h3>Mantén una distancia segura</h3>
+                <p>
+                    Conservar espacio con el vehículo de adelante
+                    ayuda a reaccionar ante cambios inesperados.
+                </p>
+                <h4>¿Qué debemos hacer?</h4>
+                <ul>
+                    <li>No conducir demasiado cerca de otros vehículos.</li>
+                    <li>Adaptar la distancia a las condiciones del camino.</li>
+                    <li>Evitar conducir a exceso de velocidad.</li>
+                    <li>Anticipar los movimientos de otros conductores.</li>
+                </ul>
+            </article>
+            
+
+        </div>
+    </section>
+
+    <!-- estadísticas -->
+    <section id="estadisticas" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ DATOS DEL PROYECTO ✿</span>
+            <h2>Estadísticas</h2>
+            <p>Información almacenada en la base de datos.</p>
+        </div>
+
+        <div class="estadisticas">
+            <article class="tarjeta">
+                <h3>Accidentes registrados</h3>
+                <strong id="totalAccidentes">0</strong>
+            </article>
+
+            <article class="tarjeta">
+                <h3>Usuarios registrados</h3>
+                <strong id="totalUsuarios">0</strong>
+            </article>
+
+            <article class="tarjeta">
+                <h3>Reportes recibidos</h3>
+                <strong id="totalReportes">0</strong>
+            </article>
+        </div>
+
+        <article class="tarjeta grafica-tarjeta">
+            <h3>Accidentes por tipo</h3>
+            <div id="graficaTipos"></div>
+        </article>
+    </section>
+
+    <!-- cuestionario -->
+    <section id="cuestionario" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ PON A PRUEBA TUS CONOCIMIENTOS ✿</span>
+            <h2>Cuestionario vial</h2>
+            <p>Responde las siguientes 10 preguntas.</p>
+        </div>
+
+        <article class="tarjeta cuestionario">
+            <p id="numeroPregunta">Pregunta 1 de 10</p>
+
+            <div class="barra-progreso">
+                <div id="progreso"></div>
+            </div>
+
+            <h3 id="preguntaActual"></h3>
+            <div id="opcionesPregunta" class="opciones"></div>
+
+            <p id="mensajeRespuesta" class="mensaje-respuesta"></p>
+
+            <button id="siguientePregunta" class="boton-principal" disabled>
+                Siguiente
+            </button>
+
+            <div id="resultadoFinal" hidden></div>
+
+            <button id="reiniciarCuestionario" class="boton-secundario" hidden>
+                Volver a intentarlo
+            </button>
+        </article>
+    </section>
+
+    <!-- avisos -->
+    <section id="avisos" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ MANTENTE INFORMADO ✿</span>
+            <h2>Avisos y recomendaciones</h2>
+            <p>Consulta los avisos publicados por la administración.</p>
+        </div>
+
+        <div id="listaAvisos" class="rejilla"></div>
+    </section>
+
+    <!-- reportes -->
+    <section id="reportar" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ TU PARTICIPACIÓN IMPORTA ✿</span>
+            <h2>Reportar una situación</h2>
+            <p id="textoAccesoReporte">Inicia sesión para enviar un reporte.</p>
+        </div>
+
+        <form id="formReporte" class="tarjeta formulario">
+            <label for="lugarReporte">Lugar</label>
+            <input id="lugarReporte" type="text"
+                   placeholder="Escribe el lugar" required>
+
+            <label for="descripcionReporte">Descripción</label>
+            <textarea id="descripcionReporte"
+                      placeholder="Describe la situación" required></textarea>
+
+            <button class="boton-principal" type="submit">
+                Enviar reporte
+            </button>
+
+            <p id="mensajeReporte"></p>
+        </form>
+    </section>
+
+    <!-- administración -->
+    <section id="administracion" class="seccion">
+        <div class="titulo-seccion">
+            <span>✿ PANEL PRIVADO ✿</span>
+            <h2>Administración</h2>
+            <p>Gestiona la información de CECYTO VIAL.</p>
+        </div>
+
+        <div class="admin-menu">
+            <button data-admin="resumen">Resumen</button>
+            <button data-admin="accidentes">Accidentes</button>
+            <button data-admin="reportes">Reportes</button>
+            <button data-admin="usuarios">Usuarios</button>
+            <button data-admin="avisos">Avisos</button>
+        </div>
+
+        <article id="admin-resumen" class="admin-panel">
+            <h3>Resumen general</h3>
+
+            <div class="estadisticas">
+                <article class="tarjeta">
+                    <h3>Accidentes</h3>
+                    <strong id="adminTotalAccidentes">0</strong>
+                </article>
+
+                <article class="tarjeta">
+                    <h3>Usuarios</h3>
+                    <strong id="adminTotalUsuarios">0</strong>
+                </article>
+
+                <article class="tarjeta">
+                    <h3>Reportes</h3>
+                    <strong id="adminTotalReportes">0</strong>
+                </article>
+            </div>
+
+            <button class="boton-secundario" onclick="cargarTodoAdmin()">
+                Actualizar información
+            </button>
+        </article>
+
+        <article id="admin-accidentes" class="admin-panel" hidden>
+            <h3>Administrar accidentes</h3>
+            <button class="boton-principal" onclick="agregarAccidente()">
+                + Agregar accidente
+            </button>
+            <div id="adminListaAccidentes"></div>
+        </article>
+
+        <article id="admin-reportes" class="admin-panel" hidden>
+            <h3>Administrar reportes</h3>
+            <div id="adminListaReportes"></div>
+        </article>
+
+        <article id="admin-usuarios" class="admin-panel" hidden>
+            <h3>Administrar usuarios</h3>
+            <div id="adminListaUsuarios"></div>
+        </article>
+
+       
+<section id="admin-avisos" class="admin-panel" hidden>
+    <h2>Administración de avisos</h2>
+
+    <p>Desde aquí puedes publicar y eliminar avisos para los visitantes.</p>
+
+    <button type="button" id="botonAgregarAviso">
+        + Crear aviso
+    </button>
+
+    <button type="button" id="botonActualizarAvisos">
+        Actualizar avisos
+    </button>
+
+    <div id="adminListaAvisos">
+        <p>Cargando avisos...</p>
+    </div>
+</section>
+
+    </section>
+
+</main>
+
+<footer class="pie">
+    <div class="pie-decoracion">✿ ❀ ✿</div>
+    <h2>CECYTO VIAL</h2>
+    <p>La prevención comienza contigo.</p>
+</footer>
+
+<script src="/static/js/script.js"></script>
+</body>
+</html>
