@@ -1,34 +1,42 @@
-
-from flask import Flask, request, jsonify, session, redirect, send_from_directory, render_template
-from werkzeug.security import generate_password_hash, check_password_hash
+import os
 from functools import wraps
 from urllib.parse import quote
-import sqlite3
-import os
 
+import requests
+from dotenv import load_dotenv
+from flask import (
+    Flask, request, jsonify, session, redirect,
+    send_from_directory, render_template
+)
+
+# cargar variables locales sin incluirlas en git
 CARPETA = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(CARPETA, ".env"))
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
+CECYTO_SECRET_KEY = os.environ.get("CECYTO_SECRET_KEY", "")
+
 app = Flask(
     __name__,
     template_folder=os.path.join(CARPETA, "templates"),
     static_folder=os.path.join(CARPETA, "static"),
     static_url_path="/static"
 )
-app.secret_key = os.environ.get(
-    "CECYTO_SECRET_KEY",
-    "clave-local-cecyto-vial-cambiar-en-produccion"
+app.secret_key = CECYTO_SECRET_KEY or "clave-local-no-usar-en-produccion"
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "false").lower() == "true"
 )
 
 CARPETA_IMAGENES = os.path.join(CARPETA, "static", "img")
 CARPETA_AUDIO = os.path.join(CARPETA, "static", "audio")
-CARPETA_INSTANCE = os.path.join(CARPETA, "instance")
-os.makedirs(CARPETA_INSTANCE, exist_ok=True)
-BASE_DATOS = os.path.join(CARPETA_INSTANCE, "accidentes.db")
 
 EXTENSIONES_IMAGEN = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 EXTENSIONES_AUDIO = {".mpeg", ".mp3", ".wav", ".ogg"}
 
-
-# accidentes documentados por medios de comunicación
 ACCIDENTES_REALES = [
     {
         "tipo": "Choque en desviación de Altamirano",
@@ -198,168 +206,124 @@ ACCIDENTES_REALES = [
 ]
 
 
-def conectar():
-    conexion = sqlite3.connect(BASE_DATOS)
-    conexion.row_factory = sqlite3.Row
-    return conexion
+class SupabaseError(Exception):
+    """error controlado al comunicarse con supabase."""
 
 
-def agregar_columna_si_falta(cursor, tabla, columna, definicion):
-    columnas = [
-        fila["name"]
-        for fila in cursor.execute(
-            f"PRAGMA table_info({tabla})"
-        ).fetchall()
-    ]
+def supabase_configurado():
+    return all([
+        SUPABASE_URL,
+        SUPABASE_PUBLISHABLE_KEY,
+        SUPABASE_SECRET_KEY
+    ])
 
-    if columna not in columnas:
-        cursor.execute(
-            f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}"
+
+def exigir_supabase():
+    if not supabase_configurado():
+        raise SupabaseError(
+            "Falta configurar SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY "
+            "y SUPABASE_SECRET_KEY en el archivo .env."
         )
 
 
-def iniciar_bd():
-    conexion = conectar()
-    cursor = conexion.cursor()
+def encabezados_db(prefer=None):
+    exigir_supabase()
+    headers = {
+        "apikey": SUPABASE_SECRET_KEY,
+        "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
+        "Content-Type": "application/json"
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    return headers
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS usuarios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nombre TEXT NOT NULL,
-            correo TEXT UNIQUE NOT NULL,
-            password TEXT NOT NULL,
-            rol TEXT NOT NULL DEFAULT 'usuario'
+
+def db_request(metodo, tabla, params=None, datos=None, prefer=None):
+    """ejecutar operaciones postgrest desde el servidor flask."""
+    url = f"{SUPABASE_URL}/rest/v1/{tabla}"
+    try:
+        respuesta = requests.request(
+            metodo,
+            url,
+            headers=encabezados_db(prefer),
+            params=params,
+            json=datos,
+            timeout=20
         )
-    """)
+    except requests.RequestException as error:
+        app.logger.exception("no se pudo conectar con supabase")
+        raise SupabaseError("No se pudo conectar con Supabase.") from error
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS accidentes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tipo TEXT NOT NULL DEFAULT 'Accidente',
-            lugar TEXT NOT NULL DEFAULT 'No especificado',
-            fecha TEXT NOT NULL DEFAULT '',
-            descripcion TEXT NOT NULL DEFAULT '',
-            causas TEXT NOT NULL DEFAULT '',
-            consecuencias TEXT NOT NULL DEFAULT '',
-            prevencion TEXT NOT NULL DEFAULT ''
+    if not respuesta.ok:
+        app.logger.error(
+            "supabase %s %s: %s",
+            metodo, tabla, respuesta.text[:1000]
         )
-    """)
+        try:
+            detalle = respuesta.json().get("message") or respuesta.json().get("error")
+        except ValueError:
+            detalle = respuesta.text
+        raise SupabaseError(detalle or "Supabase rechazó la operación.")
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS reportes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            usuario_id INTEGER,
-            lugar TEXT NOT NULL,
-            descripcion TEXT NOT NULL,
-            fecha TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            estado TEXT NOT NULL DEFAULT 'Pendiente'
+    if not respuesta.content:
+        return []
+    try:
+        return respuesta.json()
+    except ValueError:
+        return []
+
+
+def auth_request(endpoint, datos=None, token=None, admin=False, metodo="POST"):
+    """consumir supabase auth sin exponer claves al navegador."""
+    exigir_supabase()
+    key = SUPABASE_SECRET_KEY if admin else SUPABASE_PUBLISHABLE_KEY
+    headers = {
+        "apikey": key,
+        "Content-Type": "application/json"
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    elif admin:
+        headers["Authorization"] = f"Bearer {SUPABASE_SECRET_KEY}"
+
+    try:
+        respuesta = requests.request(
+            metodo,
+            f"{SUPABASE_URL}/auth/v1/{endpoint}",
+            headers=headers,
+            json=datos,
+            timeout=20
         )
-    """)
+    except requests.RequestException as error:
+        app.logger.exception("no se pudo conectar con supabase auth")
+        raise SupabaseError("No se pudo conectar con el servicio de autenticación.") from error
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS avisos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            titulo TEXT NOT NULL,
-            contenido TEXT NOT NULL,
-            fecha TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
+    if not respuesta.ok:
+        try:
+            cuerpo = respuesta.json()
+            detalle = (
+                cuerpo.get("msg")
+                or cuerpo.get("message")
+                or cuerpo.get("error_description")
+                or cuerpo.get("error")
+            )
+        except ValueError:
+            detalle = respuesta.text
+        raise SupabaseError(detalle or "No se pudo completar la autenticación.")
 
-    agregar_columna_si_falta(
-        cursor, "usuarios", "rol", "TEXT NOT NULL DEFAULT 'usuario'"
-    )
+    if not respuesta.content:
+        return {}
+    return respuesta.json()
 
-    for columna, definicion in [
-        ("tipo", "TEXT NOT NULL DEFAULT 'Accidente'"),
-        ("lugar", "TEXT NOT NULL DEFAULT 'No especificado'"),
-        ("fecha", "TEXT NOT NULL DEFAULT ''"),
-        ("descripcion", "TEXT NOT NULL DEFAULT ''"),
-        ("causas", "TEXT NOT NULL DEFAULT ''"),
-        ("consecuencias", "TEXT NOT NULL DEFAULT ''"),
-        ("prevencion", "TEXT NOT NULL DEFAULT ''"),
-        ("fuente", "TEXT NOT NULL DEFAULT ''"),
-        ("fuente_url", "TEXT NOT NULL DEFAULT ''"),
-        ("es_ejemplo", "INTEGER NOT NULL DEFAULT 0")
-    ]:
-        agregar_columna_si_falta(
-            cursor, "accidentes", columna, definicion
-        )
 
-    for columna, definicion in [
-        ("usuario_id", "INTEGER"),
-        ("fecha", "TEXT NOT NULL DEFAULT ''"),
-        ("estado", "TEXT NOT NULL DEFAULT 'Pendiente'")
-    ]:
-        agregar_columna_si_falta(
-            cursor, "reportes", columna, definicion
-        )
-
-    # identificar los antiguos registros ficticios de muestra.
-    fechas_ejemplo = (
-        "2024-11-10",
-        "2024-11-15",
-        "2024-11-20",
-        "2024-11-25",
-        "2024-12-01"
-    )
-
-    cursor.execute("""
-        UPDATE accidentes
-        SET es_ejemplo = 1
-        WHERE fecha IN (?, ?, ?, ?, ?)
-          AND (fuente_url IS NULL OR fuente_url = '')
-    """, fechas_ejemplo)
-
-    # administrador inicial.
-    administrador = cursor.execute(
-        "SELECT id FROM usuarios WHERE correo = ?",
-        ("admin@cecytovial.mx",)
-    ).fetchone()
-
-    if not administrador:
-        cursor.execute("""
-            INSERT INTO usuarios (nombre, correo, password, rol)
-            VALUES (?, ?, ?, 'admin')
-        """, (
-            "Administrador",
-            "admin@cecytovial.mx",
-            generate_password_hash("Admin12345")
-        ))
-
-    # incorporar los casos documentados una sola vez.
-    for accidente in ACCIDENTES_REALES:
-        existe = cursor.execute(
-            "SELECT id FROM accidentes WHERE fuente_url = ?",
-            (accidente["fuente_url"],)
-        ).fetchone()
-
-        if not existe:
-            cursor.execute("""
-                INSERT INTO accidentes (
-                    tipo, lugar, fecha, descripcion, causas,
-                    consecuencias, prevencion, fuente, fuente_url, es_ejemplo
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-            """, (
-                accidente["tipo"],
-                accidente["lugar"],
-                accidente["fecha"],
-                accidente["descripcion"],
-                accidente["causas"],
-                accidente["consecuencias"],
-                accidente["prevencion"],
-                accidente["fuente"],
-                accidente["fuente_url"]
-            ))
-
-    conexion.commit()
-    conexion.close()
+def respuesta_error(error, codigo=503):
+    return jsonify({"error": str(error)}), codigo
 
 
 def requiere_login(funcion):
     @wraps(funcion)
     def comprobar(*args, **kwargs):
-        if "usuario_id" not in session:
+        if not session.get("usuario_id"):
             return jsonify({"error": "Debes iniciar sesión."}), 401
         return funcion(*args, **kwargs)
     return comprobar
@@ -379,7 +343,6 @@ def pagina_acceso(titulo, texto_boton, registro=False):
         '<input name="nombre" placeholder="Nombre completo" required>'
         if registro else ""
     )
-
     return f"""
     <!DOCTYPE html>
     <html lang="es">
@@ -410,6 +373,12 @@ def pagina_acceso(titulo, texto_boton, registro=False):
     """
 
 
+@app.errorhandler(SupabaseError)
+def manejar_error_supabase(error):
+    app.logger.error("error de supabase: %s", error)
+    return respuesta_error(error)
+
+
 @app.route("/")
 def inicio():
     return render_template("index.html")
@@ -429,34 +398,23 @@ def archivos_media(nombre):
 
     if not os.path.isfile(os.path.join(carpeta, nombre_seguro)):
         return "archivo no encontrado.", 404
-
     return send_from_directory(carpeta, nombre_seguro, conditional=True)
 
 
 @app.route("/api/archivos")
 def api_archivos():
     archivos = []
-
     for nombre in os.listdir(CARPETA_IMAGENES):
         ruta = os.path.join(CARPETA_IMAGENES, nombre)
         extension = os.path.splitext(nombre)[1].lower()
-
         if os.path.isfile(ruta) and extension in EXTENSIONES_IMAGEN:
             nombre_base = os.path.splitext(nombre)[0].lower()
-
-            es_mascota = (
-                nombre_base.startswith("mascota")
-                or "leopardo" in nombre_base
-            )
-
             archivos.append({
                 "nombre": nombre,
                 "url": "/media/" + quote(nombre, safe=""),
-                "mascota": es_mascota
+                "mascota": nombre_base.startswith("mascota") or "leopardo" in nombre_base
             })
-
     archivos.sort(key=lambda archivo: archivo["nombre"].lower())
-
     return jsonify({
         "imagenes": archivos,
         "audio": os.path.isfile(os.path.join(CARPETA_AUDIO, "PM.mpeg"))
@@ -473,27 +431,57 @@ def registro():
         if not nombre or not correo or len(password) < 6:
             return "Completa los campos. La contraseña debe tener al menos 6 caracteres.", 400
 
-        conexion = conectar()
-
         try:
-            conexion.execute("""
-                INSERT INTO usuarios (nombre, correo, password, rol)
-                VALUES (?, ?, ?, 'usuario')
-            """, (
-                nombre,
-                correo,
-                generate_password_hash(password)
-            ))
-            conexion.commit()
+            resultado = auth_request("signup", {
+                "email": correo,
+                "password": password,
+                "data": {"nombre": nombre}
+            })
+            usuario = resultado.get("user") or {}
+            if not usuario.get("id"):
+                return "No se pudo crear la cuenta. Intenta nuevamente.", 400
 
-        except sqlite3.IntegrityError:
-            conexion.close()
-            return "Ese correo ya está registrado.", 400
-
-        conexion.close()
-        return redirect("/login?registro=correcto")
+            # el trigger de supabase crea el perfil; si la confirmacion de correo esta activa, debe verificarse
+            if not resultado.get("session"):
+                return redirect("/login?registro=confirma_correo")
+            return redirect("/login?registro=correcto")
+        except SupabaseError as error:
+            return str(error), 400
 
     return pagina_acceso("Crear cuenta", "Registrarme", True)
+
+
+def iniciar_sesion(correo, password, solo_admin=False):
+    resultado = auth_request("token?grant_type=password", {
+        "email": correo,
+        "password": password
+    })
+    usuario = resultado.get("user") or {}
+    usuario_id = usuario.get("id")
+    if not usuario_id:
+        raise SupabaseError("Supabase no devolvió el usuario autenticado.")
+
+    perfiles = db_request(
+        "GET", "perfiles",
+        params={
+            "select": "id,nombre,correo,rol",
+            "id": f"eq.{usuario_id}",
+            "limit": "1"
+        }
+    )
+    if not perfiles:
+        raise SupabaseError(
+            "La cuenta inició sesión, pero no tiene perfil. Revisa el trigger crear_perfil_usuario en Supabase."
+        )
+    perfil = perfiles[0]
+    if solo_admin and perfil.get("rol") != "admin":
+        raise SupabaseError("Esta cuenta no tiene permisos de administrador.")
+
+    session.clear()
+    session["usuario_id"] = str(usuario_id)
+    session["nombre"] = perfil.get("nombre") or usuario.get("email", "")
+    session["correo"] = perfil.get("correo") or usuario.get("email", "")
+    session["rol"] = perfil.get("rol", "usuario")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -501,23 +489,11 @@ def login():
     if request.method == "POST":
         correo = request.form.get("correo", "").strip().lower()
         password = request.form.get("password", "")
-
-        conexion = conectar()
-        usuario = conexion.execute(
-            "SELECT * FROM usuarios WHERE correo = ?",
-            (correo,)
-        ).fetchone()
-        conexion.close()
-
-        if usuario and check_password_hash(usuario["password"], password):
-            session.clear()
-            session["usuario_id"] = usuario["id"]
-            session["nombre"] = usuario["nombre"]
-            session["rol"] = usuario["rol"]
+        try:
+            iniciar_sesion(correo, password)
             return redirect("/?skipWelcome=1")
-
-        return "Correo o contraseña incorrectos.", 401
-
+        except SupabaseError as error:
+            return str(error), 401
     return pagina_acceso("Iniciar sesión", "Entrar")
 
 
@@ -526,23 +502,11 @@ def admin_login():
     if request.method == "POST":
         correo = request.form.get("correo", "").strip().lower()
         password = request.form.get("password", "")
-
-        conexion = conectar()
-        usuario = conexion.execute(
-            "SELECT * FROM usuarios WHERE correo = ? AND rol = 'admin'",
-            (correo,)
-        ).fetchone()
-        conexion.close()
-
-        if usuario and check_password_hash(usuario["password"], password):
-            session.clear()
-            session["usuario_id"] = usuario["id"]
-            session["nombre"] = usuario["nombre"]
-            session["rol"] = "admin"
+        try:
+            iniciar_sesion(correo, password, solo_admin=True)
             return redirect("/?skipWelcome=1")
-
-        return "Datos de administrador incorrectos.", 401
-
+        except SupabaseError as error:
+            return str(error), 401
     return pagina_acceso("Acceso de administrador", "Entrar al panel")
 
 
@@ -555,7 +519,7 @@ def logout():
 @app.route("/api/sesion")
 def api_sesion():
     return jsonify({
-        "logueado": "usuario_id" in session,
+        "logueado": bool(session.get("usuario_id")),
         "nombre": session.get("nombre", ""),
         "rol": session.get("rol", "visitante")
     })
@@ -563,179 +527,104 @@ def api_sesion():
 
 @app.route("/api/accidentes")
 def api_accidentes():
-    conexion = conectar()
-    filas = conexion.execute("""
-        SELECT id, tipo, lugar, fecha, descripcion, causas,
-               consecuencias, prevencion, fuente, fuente_url
-        FROM accidentes
-        WHERE es_ejemplo = 0
-        ORDER BY fecha DESC, id DESC
-    """).fetchall()
-    conexion.close()
-
-    return jsonify([dict(fila) for fila in filas])
+    filas = db_request(
+        "GET", "accidentes",
+        params={
+            "select": "id,tipo,lugar,fecha,descripcion,causas,consecuencias,prevencion,fuente,fuente_url",
+            "es_ejemplo": "eq.false",
+            "order": "fecha.desc,id.desc"
+        }
+    )
+    return jsonify(filas)
 
 
 @app.route("/api/estadisticas")
 def api_estadisticas():
-    conexion = conectar()
-
-    total = conexion.execute(
-        "SELECT COUNT(*) FROM accidentes WHERE es_ejemplo = 0"
-    ).fetchone()[0]
-
-    usuarios = conexion.execute(
-        "SELECT COUNT(*) FROM usuarios WHERE rol = 'usuario'"
-    ).fetchone()[0]
-
-    reportes = conexion.execute(
-        "SELECT COUNT(*) FROM reportes"
-    ).fetchone()[0]
-
-    tipos = conexion.execute("""
-        SELECT tipo, COUNT(*) AS cantidad
-        FROM accidentes
-        WHERE es_ejemplo = 0
-        GROUP BY tipo
-    """).fetchall()
-
-    conexion.close()
-
+    accidentes = db_request(
+        "GET", "accidentes",
+        params={"select": "tipo", "es_ejemplo": "eq.false"}
+    )
+    usuarios = db_request(
+        "GET", "perfiles",
+        params={"select": "id", "rol": "eq.usuario"}
+    )
+    reportes = db_request(
+        "GET", "reportes",
+        params={"select": "id"}
+    )
+    tipos = {}
+    for fila in accidentes:
+        tipo = fila.get("tipo", "Sin categoría")
+        tipos[tipo] = tipos.get(tipo, 0) + 1
     return jsonify({
-        "total": total,
-        "usuarios": usuarios,
-        "reportes": reportes,
-        "tipos": {fila["tipo"]: fila["cantidad"] for fila in tipos}
+        "total": len(accidentes),
+        "usuarios": len(usuarios),
+        "reportes": len(reportes),
+        "tipos": tipos
     })
-
 
 
 @app.route("/api/reportar", methods=["POST"])
 @requiere_login
 def reportar():
     datos = request.get_json(silent=True) or {}
-
     lugar = str(datos.get("lugar", "")).strip()
     descripcion = str(datos.get("descripcion", "")).strip()
-
     if not lugar or not descripcion:
         return jsonify({"error": "Completa el lugar y la descripción."}), 400
 
-    conexion = conectar()
-
-    try:
-        columnas = conexion.execute(
-            "PRAGMA table_info(reportes)"
-        ).fetchall()
-
-        nombres = {columna["name"] for columna in columnas}
-
-        valores = {
-            "usuario_id": session["usuario_id"],
-            "user_id": session["usuario_id"],
-            "nombre": session.get("nombre", ""),
-            "usuario": session.get("nombre", ""),
-            "correo": "",
-            "lugar": lugar,
-            "descripcion": descripcion,
-            "fecha": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "fecha_reporte": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "created_at": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "estado": "Pendiente"
-        }
-
-        campos = []
-        datos_insertar = []
-
-        for columna in columnas:
-            nombre = columna["name"]
-
-            if nombre == "id":
-                continue
-
-            if nombre in valores:
-                campos.append(nombre)
-                datos_insertar.append(valores[nombre])
-
-            elif columna["notnull"] and columna["dflt_value"] is None:
-                campos.append(nombre)
-                datos_insertar.append("")
-
-        consulta = (
-            f"INSERT INTO reportes ({', '.join(campos)}) "
-            f"VALUES ({', '.join(['?'] * len(campos))})"
-        )
-
-        conexion.execute(consulta, datos_insertar)
-        conexion.commit()
-
-        return jsonify({
-            "mensaje": "¡Tu reporte se registró correctamente!"
-        })
-
-    except Exception as error:
-        conexion.rollback()
-        app.logger.exception("Error al guardar reporte")
-        return jsonify({
-            "error": "No se pudo guardar el reporte: " + str(error)
-        }), 500
-
-    finally:
-        conexion.close()
-
+    db_request("POST", "reportes", datos={
+        "usuario_id": session["usuario_id"],
+        "lugar": lugar,
+        "descripcion": descripcion,
+        "estado": "Pendiente"
+    }, prefer="return=minimal")
+    return jsonify({"mensaje": "¡Tu reporte se registró correctamente!"})
 
 
 @app.route("/api/reportes")
 @requiere_admin
 def api_reportes():
-    conexion = conectar()
-    filas = conexion.execute("""
-        SELECT reportes.*, usuarios.nombre
-        FROM reportes
-        LEFT JOIN usuarios ON reportes.usuario_id = usuarios.id
-        ORDER BY reportes.id DESC
-    """).fetchall()
-    conexion.close()
-
-    return jsonify([dict(fila) for fila in filas])
+    filas = db_request(
+        "GET", "reportes",
+        params={
+            "select": "id,usuario_id,lugar,descripcion,fecha,estado,perfiles(nombre)",
+            "order": "id.desc"
+        }
+    )
+    for fila in filas:
+        perfil = fila.pop("perfiles", None) or {}
+        fila["nombre"] = perfil.get("nombre", "Usuario")
+    return jsonify(filas)
 
 
 @app.route("/api/admin/reporte/<int:id>/estado", methods=["POST"])
 @requiere_admin
 def cambiar_estado_reporte(id):
     estado = (request.get_json(silent=True) or {}).get("estado")
-
     if estado not in ["Pendiente", "En revisión", "Atendido"]:
         return jsonify({"error": "Estado no válido."}), 400
-
-    conexion = conectar()
-    cursor = conexion.execute(
-        "UPDATE reportes SET estado = ? WHERE id = ?",
-        (estado, id)
+    filas = db_request(
+        "PATCH", "reportes",
+        params={"id": f"eq.{id}"},
+        datos={"estado": estado},
+        prefer="return=representation"
     )
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
+    if not filas:
         return jsonify({"error": "Reporte no encontrado."}), 404
-
     return jsonify({"mensaje": "Estado actualizado."})
 
 
 @app.route("/api/admin/reporte/<int:id>", methods=["DELETE"])
 @requiere_admin
 def eliminar_reporte(id):
-    conexion = conectar()
-    cursor = conexion.execute(
-        "DELETE FROM reportes WHERE id = ?",
-        (id,)
+    filas = db_request(
+        "DELETE", "reportes",
+        params={"id": f"eq.{id}"},
+        prefer="return=representation"
     )
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
+    if not filas:
         return jsonify({"error": "Reporte no encontrado."}), 404
-
     return jsonify({"mensaje": "Reporte eliminado."})
 
 
@@ -747,23 +636,11 @@ def agregar_accidente():
         "tipo", "lugar", "fecha", "descripcion",
         "causas", "consecuencias", "prevencion"
     ]
-
-    valores = [str(datos.get(campo, "")).strip() for campo in campos]
-
-    if not all(valores):
+    valores = {campo: str(datos.get(campo, "")).strip() for campo in campos}
+    if not all(valores.values()):
         return jsonify({"error": "Completa todos los campos."}), 400
-
-    conexion = conectar()
-    conexion.execute("""
-        INSERT INTO accidentes (
-            tipo, lugar, fecha, descripcion, causas,
-            consecuencias, prevencion, fuente, fuente_url, es_ejemplo
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', '', 0)
-    """, valores)
-    conexion.commit()
-    conexion.close()
-
+    valores.update({"fuente": "", "fuente_url": "", "es_ejemplo": False})
+    db_request("POST", "accidentes", datos=valores, prefer="return=minimal")
     return jsonify({"mensaje": "Accidente agregado correctamente."})
 
 
@@ -775,117 +652,79 @@ def editar_accidente(id):
         "tipo", "lugar", "fecha", "descripcion",
         "causas", "consecuencias", "prevencion"
     ]
-
-    valores = [str(datos.get(campo, "")).strip() for campo in campos]
-
-    if not all(valores):
+    valores = {campo: str(datos.get(campo, "")).strip() for campo in campos}
+    if not all(valores.values()):
         return jsonify({"error": "Completa todos los campos."}), 400
-
-    conexion = conectar()
-    cursor = conexion.execute("""
-        UPDATE accidentes SET
-            tipo = ?, lugar = ?, fecha = ?, descripcion = ?,
-            causas = ?, consecuencias = ?, prevencion = ?
-        WHERE id = ?
-    """, valores + [id])
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
+    filas = db_request(
+        "PATCH", "accidentes",
+        params={"id": f"eq.{id}"},
+        datos=valores,
+        prefer="return=representation"
+    )
+    if not filas:
         return jsonify({"error": "Accidente no encontrado."}), 404
-
     return jsonify({"mensaje": "Accidente actualizado."})
 
 
 @app.route("/api/admin/accidentes/<int:id>", methods=["DELETE"])
 @requiere_admin
 def eliminar_accidente(id):
-    conexion = conectar()
-    cursor = conexion.execute(
-        "DELETE FROM accidentes WHERE id = ?",
-        (id,)
+    filas = db_request(
+        "DELETE", "accidentes",
+        params={"id": f"eq.{id}"},
+        prefer="return=representation"
     )
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
+    if not filas:
         return jsonify({"error": "Accidente no encontrado."}), 404
-
     return jsonify({"mensaje": "Accidente eliminado."})
 
 
 @app.route("/api/admin/usuarios")
 @requiere_admin
 def api_usuarios():
-    conexion = conectar()
-    filas = conexion.execute("""
-        SELECT id, nombre, correo, rol
-        FROM usuarios
-        ORDER BY id DESC
-    """).fetchall()
-    conexion.close()
-
-    return jsonify([dict(fila) for fila in filas])
+    filas = db_request(
+        "GET", "perfiles",
+        params={"select": "id,nombre,correo,rol", "order": "created_at.desc"}
+    )
+    return jsonify(filas)
 
 
-@app.route("/api/admin/usuario/<int:id>/rol", methods=["POST"])
+@app.route("/api/admin/usuario/<uuid:id>/rol", methods=["POST"])
 @requiere_admin
 def cambiar_rol(id):
     rol = (request.get_json(silent=True) or {}).get("rol")
-
     if rol not in ["admin", "usuario"]:
         return jsonify({"error": "Rol no válido."}), 400
-
-    if id == session["usuario_id"] and rol != "admin":
+    if str(id) == session.get("usuario_id") and rol != "admin":
         return jsonify({"error": "No puedes quitarte tu propio rol."}), 400
-
-    conexion = conectar()
-    cursor = conexion.execute(
-        "UPDATE usuarios SET rol = ? WHERE id = ?",
-        (rol, id)
+    filas = db_request(
+        "PATCH", "perfiles",
+        params={"id": f"eq.{id}"},
+        datos={"rol": rol},
+        prefer="return=representation"
     )
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
+    if not filas:
         return jsonify({"error": "Usuario no encontrado."}), 404
-
     return jsonify({"mensaje": "Rol actualizado."})
 
 
-@app.route("/api/admin/usuario/<int:id>", methods=["DELETE"])
+@app.route("/api/admin/usuario/<uuid:id>", methods=["DELETE"])
 @requiere_admin
 def eliminar_usuario(id):
-    if id == session["usuario_id"]:
+    if str(id) == session.get("usuario_id"):
         return jsonify({"error": "No puedes eliminar tu propia cuenta."}), 400
-
-    conexion = conectar()
-    conexion.execute(
-        "DELETE FROM reportes WHERE usuario_id = ?",
-        (id,)
-    )
-    cursor = conexion.execute(
-        "DELETE FROM usuarios WHERE id = ?",
-        (id,)
-    )
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
-        return jsonify({"error": "Usuario no encontrado."}), 404
-
+    # eliminar desde auth provoca el borrado en cascada del perfil y sus reportes
+    auth_request(f"admin/users/{id}", admin=True, metodo="DELETE")
     return jsonify({"mensaje": "Usuario eliminado."})
 
 
 @app.route("/api/avisos")
 def api_avisos():
-    conexion = conectar()
-    filas = conexion.execute(
-        "SELECT * FROM avisos ORDER BY id DESC"
-    ).fetchall()
-    conexion.close()
-
-    return jsonify([dict(fila) for fila in filas])
+    filas = db_request(
+        "GET", "avisos",
+        params={"select": "*", "order": "id.desc"}
+    )
+    return jsonify(filas)
 
 
 @app.route("/api/admin/avisos", methods=["POST"])
@@ -894,39 +733,58 @@ def agregar_aviso():
     datos = request.get_json(silent=True) or {}
     titulo = str(datos.get("titulo", "")).strip()
     contenido = str(datos.get("contenido", "")).strip()
-
     if not titulo or not contenido:
         return jsonify({"error": "Completa título y contenido."}), 400
-
-    conexion = conectar()
-    conexion.execute(
-        "INSERT INTO avisos (titulo, contenido) VALUES (?, ?)",
-        (titulo, contenido)
+    db_request(
+        "POST", "avisos",
+        datos={"titulo": titulo, "contenido": contenido},
+        prefer="return=minimal"
     )
-    conexion.commit()
-    conexion.close()
-
     return jsonify({"mensaje": "Aviso publicado correctamente."})
 
 
 @app.route("/api/admin/avisos/<int:id>", methods=["DELETE"])
 @requiere_admin
 def eliminar_aviso(id):
-    conexion = conectar()
-    cursor = conexion.execute(
-        "DELETE FROM avisos WHERE id = ?",
-        (id,)
+    filas = db_request(
+        "DELETE", "avisos",
+        params={"id": f"eq.{id}"},
+        prefer="return=representation"
     )
-    conexion.commit()
-    conexion.close()
-
-    if cursor.rowcount == 0:
+    if not filas:
         return jsonify({"error": "Aviso no encontrado."}), 404
-
     return jsonify({"mensaje": "Aviso eliminado."})
 
 
-iniciar_bd()
+def sembrar_accidentes():
+    """copiar a supabase los accidentes documentados del proyecto, sin duplicarlos."""
+    if not supabase_configurado():
+        app.logger.warning("supabase no esta configurado; se omite la carga inicial.")
+        return
+    for accidente in ACCIDENTES_REALES:
+        existentes = db_request(
+            "GET", "accidentes",
+            params={
+                "select": "id",
+                "fuente_url": f"eq.{accidente['fuente_url']}",
+                "limit": "1"
+            }
+        )
+        if not existentes:
+            registro = dict(accidente)
+            registro["es_ejemplo"] = False
+            db_request(
+                "POST", "accidentes",
+                datos=registro,
+                prefer="return=minimal"
+            )
+
+
+# cargar los casos iniciales solo cuando ya hay credenciales configuradas
+try:
+    sembrar_accidentes()
+except SupabaseError:
+    app.logger.exception("no se pudieron cargar los accidentes iniciales")
 
 
 if __name__ == "__main__":

@@ -1132,11 +1132,11 @@ async function cargarAdminUsuarios() {
                     </option>
                 </select>
 
-                <button onclick="cambiarRol(${usuario.id})">
+                <button onclick="cambiarRol('${usuario.id}')">
                     Cambiar rol
                 </button>
 
-                <button onclick="eliminarUsuario(${usuario.id})">
+                <button onclick="eliminarUsuario('${usuario.id}')">
                     Eliminar usuario
                 </button>
             </article>
