@@ -43,7 +43,16 @@ $("formRegistro")?.addEventListener("submit",async e=>{
 });
 async function cerrarSesion(){const {error}=await db.auth.signOut();if(error)alert(error.message);else{user=null;profile=null;await iniciar();}}
 function mostrarSeccion(id){document.querySelectorAll(".seccion").forEach(s=>s.classList.remove("activa"));const s=$(id);if(s){s.classList.add("activa");s.scrollIntoView({behavior:"smooth"});} if(id==="administracion"&&esAdmin)cargarAdmin();}
-document.querySelectorAll("nav a[href^='#'], a[href^='#']").forEach(a=>a.addEventListener("click",e=>{const id=a.getAttribute("href").slice(1);if($(id)){e.preventDefault();mostrarSeccion(id);}}));
+document.querySelectorAll("[data-seccion], [data-ir]").forEach(b=>b.addEventListener("click",e=>{
+ const id=b.dataset.seccion||b.dataset.ir;
+ if(!id||!$(id))return;
+ if(id==="administracion"&&!esAdmin){abrirAcceso();return;}
+ e.preventDefault();
+ mostrarSeccion(id);
+}));
+
+// Navegación principal: los elementos del menú son botones data-seccion.
+document.querySelectorAll("nav button[data-seccion]").forEach(b=>b.addEventListener("click",()=>mostrarSeccion(b.dataset.seccion)));
 
 async function cargarSesion(){
  const {data}=await db.auth.getUser();user=data.user||null;profile=null;esAdmin=false;
