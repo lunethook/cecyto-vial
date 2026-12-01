@@ -45,9 +45,6 @@ async function cerrarSesion(){const {error}=await db.auth.signOut();if(error)ale
 function mostrarSeccion(id){document.querySelectorAll(".seccion").forEach(s=>s.classList.remove("activa"));const s=$(id);if(s){s.classList.add("activa");s.scrollIntoView({behavior:"smooth"});} if(id==="administracion"&&esAdmin)cargarAdmin();}
 document.querySelectorAll("nav a[href^='#'], a[href^='#']").forEach(a=>a.addEventListener("click",e=>{const id=a.getAttribute("href").slice(1);if($(id)){e.preventDefault();mostrarSeccion(id);}}));
 
-// Navegación principal: los elementos del menú son botones data-seccion.
-document.querySelectorAll("nav button[data-seccion]").forEach(b=>b.addEventListener("click",()=>mostrarSeccion(b.dataset.seccion)));
-
 async function cargarSesion(){
  const {data}=await db.auth.getUser();user=data.user||null;profile=null;esAdmin=false;
  if(user){const r=await db.from("perfiles").select("id,nombre,correo,rol").eq("id",user.id).maybeSingle();if(r.error)console.error(r.error);profile=r.data;esAdmin=profile?.rol==="admin";}
